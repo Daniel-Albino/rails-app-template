@@ -53,6 +53,12 @@ Rails.application.configure do
   config.action_view.annotate_rendered_view_with_filenames = true
   config.action_controller.raise_on_missing_callback_actions = true
 
+  # In Docker the browser reaches the app through the bridge network (e.g. from
+  # 172.21.0.1), not from localhost, so web-console refuses it by default.
+  # Only the Docker private range is allowed: these consoles execute code.
+  # The dev port is bound to 127.0.0.1 (APP_BIND), so nothing else gets here.
+  config.web_console.permissions = ENV.fetch("CONSOLE_ALLOWED_NETWORKS", "172.16.0.0/12").split(",")
+
   # Hosts: localhost and 0.0.0.0 are allowed by default. Tunnels (ngrok):
   config.hosts << /.*\.ngrok(-free)?\.(app|dev|io)/
 end

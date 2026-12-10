@@ -5,20 +5,14 @@
 # =============================================================================
 
 namespace :docker do
-  desc "Clean unused Docker images for this project"
-  task clean: :environment do
-    puts "== Cleaning old Docker images =="
-    system "docker image prune -f --filter label=app=my_app"
-  end
-
   desc "Show current Docker environment info"
   task info: :environment do
     puts "\n== Environment Info ==\n"
     puts "  Rails:      #{Rails.version}"
     puts "  Ruby:       #{RUBY_VERSION}"
     puts "  Environment: #{Rails.env}"
-    puts "  DB URL:      #{ENV['DATABASE_URL'] || 'not set'}"
-    puts "  Redis URL:   #{ENV['REDIS_URL'] || 'not set'}"
+    puts "  DB host:     #{ActiveRecord::Base.connection_db_config.host}"
+    puts "  Redis URL:   #{ENV.fetch('REDIS_URL', 'not set').sub(%r{:[^:@/]+@}, ':***@')}"
     puts ""
   end
 

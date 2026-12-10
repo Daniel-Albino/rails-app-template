@@ -42,7 +42,10 @@ cp .env.example .env
 docker compose up --build
 ```
 
-App URL: `http://localhost:3000`
+App URL: `http://localhost:3000` (published on 127.0.0.1 only; set
+`APP_BIND=0.0.0.0` in `.env` to reach it from another device). The
+better_errors / web-console error consoles work from your browser in Docker and
+only accept the Docker network (`CONSOLE_ALLOWED_NETWORKS`), because they run code.
 Health: `http://localhost:3000/health`
 Mailpit UI: `http://localhost:8025`
 Sidekiq UI: `http://localhost:3000/sidekiq`
