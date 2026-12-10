@@ -1,26 +1,50 @@
 require "active_support/core_ext/integer/time"
 
 Rails.application.configure do
+  config.enable_reloading = false
   config.eager_load = true
   config.consider_all_requests_local = false
   config.action_controller.perform_caching = true
-  config.public_file_server.enabled = ENV["RAILS_SERVE_STATIC_FILES"].present?
 
-  # Redis cache store connects lazily, so it is safe during assets:precompile.
-  config.cache_store = :redis_cache_store, { url: ENV.fetch("REDIS_URL", "redis://localhost:6379/0") }
+  # Puma serves the fingerprinted assets baked into the image (nginx proxies them).
+  config.public_file_server.headers = { "cache-control" => "public, max-age=#{1.year.to_i}" }
 
-  # Production should use external object storage (for example: amazon, google, azure).
-  config.active_storage.service = ENV.fetch("ACTIVE_STORAGE_SERVICE", "amazon").to_sym
+  # Cache on its own Redis (`redis-cache` service, allkeys-lru): the Sidekiq
+  # Redis uses noeviction, so a full cache there would make job pushes fail,
+  # and Rails.cache.clear (FLUSHDB) would delete every queued job.
+  # Connects lazily, so it is safe during assets:precompile.
+  config.cache_store = :redis_cache_store, { url: ENV.fetch("REDIS_CACHE_URL", "redis://localhost:6379/1") }
+
+  # Files go to the `storage_data` volume by default. To use object storage,
+  # configure the service in config/storage.yml, add its gem (e.g. aws-sdk-s3)
+  # and set ACTIVE_STORAGE_SERVICE (e.g. amazon).
+  config.active_storage.service = ENV.fetch("ACTIVE_STORAGE_SERVICE", "local").to_sym
+
+  # TLS is terminated by nginx, which also redirects HTTP to HTTPS.
+  # assume_ssl: treat every request as HTTPS (secure cookies, https URLs)
+  # whatever X-Forwarded-Proto says. force_ssl: HSTS + secure cookies; with
+  # assume_ssl on it never redirects. If you set ASSUME_SSL=false (no nginx in
+  # front), force_ssl redirects instead, except /health (container healthcheck).
+  config.assume_ssl = ENV.fetch("ASSUME_SSL", "true") == "true"
   config.force_ssl = ENV.fetch("FORCE_SSL", "true") == "true"
+  config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/health" } } }
 
-  config.log_level = ENV.fetch("RAILS_LOG_LEVEL", "info").to_sym
+  # Host header allowlist (DNS rebinding protection). /health is exempt so the
+  # Docker healthcheck can call http://localhost:3000/health.
+  config.hosts = ENV.fetch("ALLOWED_HOSTS", "yourdomain.com").split(",").map(&:strip)
+  config.host_authorization = { exclude: ->(request) { request.path == "/health" } }
+
+  # Logging: tagged, to STDOUT (Docker collects it), one line per request via lograge.
   config.log_tags = [:request_id]
+  config.logger = ActiveSupport::TaggedLogging.logger($stdout)
+  config.log_level = ENV.fetch("RAILS_LOG_LEVEL", "info")
   config.silence_healthcheck_path = "/health"
+  config.lograge.enabled = true
+  config.active_support.report_deprecations = false
 
-  if ENV["RAILS_LOG_TO_STDOUT"].present?
-    logger = ActiveSupport::Logger.new($stdout)
-    logger.formatter = config.log_formatter
-    config.logger = ActiveSupport::TaggedLogging.new(logger)
+  # Action Cable: comma-separated list, e.g. https://yourdomain.com
+  if ENV["ACTION_CABLE_ALLOWED_REQUEST_ORIGINS"].present?
+    config.action_cable.allowed_request_origins = ENV["ACTION_CABLE_ALLOWED_REQUEST_ORIGINS"].split(",").map(&:strip)
   end
 
   config.action_mailer.perform_caching = false
@@ -41,9 +65,7 @@ Rails.application.configure do
   Rails.application.routes.default_url_options[:host] = ENV.fetch("APP_HOST", "yourdomain.com")
   Rails.application.routes.default_url_options[:protocol] = "https"
 
+  config.i18n.fallbacks = true
   config.active_record.dump_schema_after_migration = false
-  config.active_job.queue_adapter = :sidekiq
-
-  allowed_hosts = ENV.fetch("ALLOWED_HOSTS", "yourdomain.com").split(",")
-  config.hosts = allowed_hosts
+  config.active_record.attributes_for_inspect = [:id]
 end

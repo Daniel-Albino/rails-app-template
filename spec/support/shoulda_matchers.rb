@@ -1,6 +1,6 @@
 # =============================================================================
 # spec/support/shoulda_matchers.rb
-# Configura Shoulda Matchers para RSpec + Rails.
+# Shoulda Matchers for RSpec + Rails.
 # =============================================================================
 
 Shoulda::Matchers.configure do |config|

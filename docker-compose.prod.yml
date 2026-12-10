@@ -1,13 +1,28 @@
 # =============================================================================
 # docker-compose.prod.yml - PRODUCTION override
 # Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Compose MERGES lists from the base file (ports, volumes, env_file) instead of
+# replacing them: an empty list or `expose:` does not remove the dev bind mount
+# or the published DB/Redis ports. `!reset` clears a key and `!override`
+# replaces it (requires Docker Compose >= 2.24).
+# Check the merged result with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml config
 # =============================================================================
 
-name: my_app
+# Own project name: a local production test never touches the dev containers
+# or volumes (my_app_*).
+name: my_app_prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   rails:
-    build:
+    build: !override
       context: .
       dockerfile: Dockerfile
       target: production
@@ -18,39 +33,39 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    ports:
-      - "${APP_PORT:-3000}:3000"
-    volumes: []    # No hot reload in production
-    env_file:
-      - .env
+      redis-cache:
+        condition: service_healthy
+    # Only reachable from the host itself (debugging); public traffic goes through nginx.
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    volumes: !override
+      - storage_data:/app/storage    # Active Storage :local service
+    # Later files win: .env (yours) overrides the defaults in production.env.
+    env_file: !override
       - docker/environments/production.env
-    environment:
+      - .env
+    environment: !override
       - RAILS_ENV=production
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - REDIS_CACHE_URL=redis://:${REDIS_PASSWORD}@redis-cache:6379/0
+    stdin_open: !reset null
+    tty: !reset null
     deploy:
       replicas: 1
       resources:
         limits:
           cpus: "1.0"
           memory: 512M
-      restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:3000/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/health > /dev/null || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
 
   sidekiq:
-    build:
+    build: !override
       context: .
       dockerfile: Dockerfile
       target: production
@@ -64,69 +79,120 @@ services:
       rails:
         condition: service_healthy
     command: bundle exec sidekiq -C config/sidekiq.yml
-    volumes: []
-    env_file:
-      - .env
+    volumes: !override
+      - storage_data:/app/storage
+    env_file: !override
       - docker/environments/production.env
-    environment:
+      - .env
+    environment: !override
       - RAILS_ENV=production
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - REDIS_CACHE_URL=redis://:${REDIS_PASSWORD}@redis-cache:6379/0
       - SKIP_DB_PREPARE=true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+      # Each Sidekiq thread needs its own DB connection (database.yml sizes the pool from this).
+      - RAILS_MAX_THREADS=${SIDEKIQ_CONCURRENCY:-5}
+    logging: *default-logging
 
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: always
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-my_app_production}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    # In production: do NOT expose DB port externally
-    expose:
-      - "5432"
+    volumes: !override
+      # PostgreSQL 18+ keeps data in /var/lib/postgresql/<major>/docker, so the
+      # volume is mounted one level up. New volume name: a 17 data dir cannot be
+      # reused by 18 (dump/restore or pg_upgrade needed).
+      - postgres18_data:/var/lib/postgresql
+    # Internal network only: no port published on the host.
+    ports: !reset []
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    logging: *default-logging
 
+  # Sidekiq queues and Action Cable. noeviction: jobs must never be dropped.
   redis:
     image: redis:8-alpine
     restart: always
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD} --maxmemory 512mb --maxmemory-policy noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    # The password is read from the container env (not baked into the compose
+    # command). `docker-entrypoint.sh` keeps the image's switch to the redis user.
+    command: ["sh", "-c", "exec docker-entrypoint.sh redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\" --maxmemory 512mb --maxmemory-policy noeviction"]
     volumes:
       - redis_data:/data
-    expose:
-      - "6379"
+    # Internal network only: no port published on the host.
+    ports: !reset []
+    healthcheck:
+      # redis-cli exits 0 even on NOAUTH, so check the reply instead.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+
+  # Rails.cache only. allkeys-lru: when full, old entries are evicted instead of
+  # writes failing. No persistence: a cache can start empty.
+  redis-cache:
+    image: redis:8-alpine
+    restart: always
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    command: ["sh", "-c", "exec docker-entrypoint.sh redis-server --save '' --appendonly no --requirepass \"$$REDIS_PASSWORD\" --maxmemory 256mb --maxmemory-policy allkeys-lru"]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - my_app_network
+    logging: *default-logging
 
   # Mailpit does not run in production
   mailpit:
     profiles:
       - donotstart
 
-  # Nginx reverse proxy for production
+  # Nginx reverse proxy for production (TLS termination). Its logs go to
+  # stdout/stderr (the image's default), i.e. `docker compose logs nginx`.
   nginx:
-    image: nginx:alpine
+    image: nginx:1.30-alpine
     restart: always
     depends_on:
-      - rails
+      rails:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./docker/nginx/conf.d:/etc/nginx/conf.d:ro
-      - nginx_logs:/var/log/nginx
+      - ./docker/nginx/certs:/etc/nginx/certs:ro
+      - certbot_www:/var/www/certbot:ro
+    networks:
+      - my_app_network
+    logging: *default-logging
+
+  # Let's Encrypt client, run on demand (never started by `up`):
+  #   bash docker/scripts/letsencrypt.sh issue yourdomain.com you@example.com
+  #   bash docker/scripts/letsencrypt.sh renew
+  certbot:
+    image: certbot/certbot:v5.11.0
+    profiles:
+      - tools
+    volumes:
+      - certbot_www:/var/www/certbot
+      - ./docker/nginx/letsencrypt:/etc/letsencrypt
+      - ./docker/nginx/certs:/certs
     networks:
       - my_app_network
 
 volumes:
-  postgres_data:
+  postgres18_data:
   redis_data:
-  nginx_logs:
+  storage_data:
+  certbot_www:

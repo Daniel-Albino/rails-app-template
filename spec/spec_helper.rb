@@ -16,7 +16,8 @@ RSpec.configure do |config|
   config.filter_run_when_matching :focus
   config.example_status_persistence_file_path = ".rspec_status"
   config.disable_monkey_patching!
-  config.warnings = true
+  # Ruby warnings from gems are noisy; enable temporarily when needed.
+  config.warnings = false
 
   config.order = :random
   Kernel.srand config.seed
