@@ -22,7 +22,7 @@ ok()   { echo -e "${GREEN}[DEPLOY]${NC} $1"; }
 warn() { echo -e "${YELLOW}[DEPLOY]${NC} $1"; }
 err()  { echo -e "${RED}[DEPLOY]${NC} $1"; exit 1; }
 
-COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml"
+COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.prod.yml)
 SKIP_BACKUP=false
 
 # Parse arguments
@@ -59,7 +59,7 @@ if [ "$SKIP_BACKUP" = false ]; then
   log "STEP 1/6 - Database backup..."
   mkdir -p tmp
   BACKUP_FILE="tmp/db_backup_$(date +%Y%m%d_%H%M%S).sql"
-  if docker compose $COMPOSE_FILES exec -T db \
+  if docker compose "${COMPOSE_FILES[@]}" exec -T db \
        pg_dump -U "${POSTGRES_USER}" "${POSTGRES_DB:-my_app_production}" > "$BACKUP_FILE" 2>/dev/null; then
     ok "Backup saved to: $BACKUP_FILE"
   else
@@ -72,22 +72,25 @@ fi
 
 # Step 2: Pull latest base images
 log "STEP 2/6 - Pulling base images..."
-docker compose $COMPOSE_FILES pull db redis 2>/dev/null || true
+docker compose "${COMPOSE_FILES[@]}" pull db redis 2>/dev/null || true
 ok "Base images updated."
 
 # Step 3: Build new image
 log "STEP 3/6 - Building production image..."
-docker compose $COMPOSE_FILES build --no-cache rails
+docker compose "${COMPOSE_FILES[@]}" build --no-cache rails
 ok "Image built."
 
 # Step 4: Run migrations
 log "STEP 4/6 - Running migrations..."
-docker compose $COMPOSE_FILES run --rm rails bundle exec rails db:migrate
+# One-off container, before the new code serves traffic. db:prepare also
+# creates the database on the first deploy. The entrypoint's own db:prepare is
+# skipped here; in the restarted containers it then finds nothing to do.
+docker compose "${COMPOSE_FILES[@]}" run --rm -e SKIP_DB_PREPARE=true rails bin/rails db:prepare
 ok "Migrations applied."
 
 # Step 5: Restart services
 log "STEP 5/6 - Restarting services..."
-docker compose $COMPOSE_FILES up -d --remove-orphans
+docker compose "${COMPOSE_FILES[@]}" up -d --remove-orphans
 ok "Services restarted."
 
 # Step 6: Health check (nginx answers /health over plain HTTP; Rails may need
@@ -109,5 +112,5 @@ fi
 echo ""
 echo -e "${GREEN}${BOLD}  Deploy completed successfully!${NC}"
 echo ""
-docker compose $COMPOSE_FILES ps
+docker compose "${COMPOSE_FILES[@]}" ps
 echo ""

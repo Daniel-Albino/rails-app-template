@@ -84,6 +84,8 @@ services:
       - RAILS_ENV=production
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SKIP_DB_PREPARE=true
+      # Each Sidekiq thread needs its own DB connection (database.yml sizes the pool from this).
+      - RAILS_MAX_THREADS=${SIDEKIQ_CONCURRENCY:-5}
     logging:
       driver: json-file
       options:

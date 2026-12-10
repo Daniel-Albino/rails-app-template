@@ -12,7 +12,7 @@ default: &default
   password: <%= ENV.fetch('POSTGRES_PASSWORD', 'password') %>
   port: <%= ENV.fetch('POSTGRES_PORT', 5432) %>
   # One connection per Puma thread (Rails 8.1 renamed `pool` to `max_connections`)
-  max_connections: <%= ENV.fetch('RAILS_MAX_THREADS', 5) %>
+  max_connections: <%= ENV.fetch('RAILS_MAX_THREADS', 3) %>
   connect_timeout: 10
   checkout_timeout: 5
 

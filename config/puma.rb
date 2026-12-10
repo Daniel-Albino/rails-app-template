@@ -4,8 +4,10 @@
 # Single mode in development; clustered in production via WEB_CONCURRENCY.
 # =============================================================================
 
-# Thread count per worker
-max_threads_count = ENV.fetch("RAILS_MAX_THREADS", 5).to_i
+# Thread count per worker. 3 is the Rails default: a good balance between
+# throughput and latency for typical IO-bound apps (more threads = more GVL
+# contention). database.yml sizes the connection pool from the same variable.
+max_threads_count = ENV.fetch("RAILS_MAX_THREADS", 3).to_i
 min_threads_count = ENV.fetch("RAILS_MIN_THREADS") { max_threads_count }
 threads min_threads_count, max_threads_count
 

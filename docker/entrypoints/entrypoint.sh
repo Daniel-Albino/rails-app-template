@@ -11,6 +11,7 @@
 #   SKIP_DB_PREPARE=true   - skip database preparation (e.g. sidekiq container)
 #   DB_WAIT_MAX_ATTEMPTS   - max attempts waiting for PostgreSQL (default: 30)
 #   DB_WAIT_SECONDS        - seconds between attempts (default: 2)
+#   DB_PREPARE_ATTEMPTS    - db:prepare attempts before giving up (default: 3)
 # =============================================================================
 
 set -e
@@ -31,13 +32,19 @@ cd "${APP_HOME}"
 
 # =============================================================================
 # STEP 1 - Gems
-# In production the image already ships all gems (bundle check is a no-op).
-# In development (source mounted as a volume) install anything missing.
+# Development (source bind-mounted): install gems added to the Gemfile since the
+# image was built. Any other environment: the image must already ship every gem
+# (frozen bundle, non-root user), so a missing gem means the image is stale.
 # =============================================================================
 log_info "Checking gems..."
 if ! bundle check > /dev/null 2>&1; then
-  log_warning "Gems missing. Running bundle install..."
-  bundle install --jobs="${BUNDLE_JOBS:-4}" --retry="${BUNDLE_RETRY:-3}"
+  if [ "${RAILS_ENV:-development}" = "development" ]; then
+    log_warning "Gems missing. Running bundle install..."
+    bundle install --jobs="${BUNDLE_JOBS:-4}" --retry="${BUNDLE_RETRY:-3}"
+  else
+    log_error "Gems missing from the image. Rebuild it (docker compose build)."
+    exit 1
+  fi
 fi
 log_success "Gems ready."
 
@@ -81,13 +88,22 @@ if [ "${SKIP_DB_PREPARE:-false}" != "true" ]; then
   #   - schema not loaded       -> load schema
   #   - pending migrations      -> migrate
   #   - everything up to date   -> no-op
+  # Several replicas may boot at once. Rails migrations take a PostgreSQL
+  # advisory lock, so only one migrates; the others fail with
+  # ConcurrentMigrationError, retry, and find nothing left to do.
   log_info "Preparing database (rails db:prepare)..."
-  if bundle exec rails db:prepare; then
-    log_success "Database ready."
-  else
-    log_error "Database preparation failed. Check the output above."
-    exit 1
-  fi
+  max_prepare="${DB_PREPARE_ATTEMPTS:-3}"
+  prepare_attempt=1
+  until bundle exec rails db:prepare; do
+    if [ "${prepare_attempt}" -ge "${max_prepare}" ]; then
+      log_error "Database preparation failed after ${max_prepare} attempts. Check the output above."
+      exit 1
+    fi
+    log_warning "db:prepare failed (attempt ${prepare_attempt}/${max_prepare}). Retrying in 5s..."
+    prepare_attempt=$((prepare_attempt + 1))
+    sleep 5
+  done
+  log_success "Database ready."
 else
   log_info "SKIP_DB_PREPARE=true - skipping database preparation."
 fi
