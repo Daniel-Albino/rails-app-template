@@ -6,7 +6,9 @@
 # Base image shared by development and production.
 # Runtime-only system dependencies. No build tools, no Node (importmap stack).
 # =============================================================================
-FROM ruby:4.0.10-slim AS base
+# Pinned by digest: Docker Hub rebuilds the same tag when Debian ships security
+# fixes, and Dependabot only notices (and opens a PR) when the digest is pinned.
+FROM ruby:4.0.10-slim@sha256:ccc3afdcf3fdf474e7faea6b82ee071e5744c1c045bbf126cc9ecd407f8ce0df AS base
 
 ARG APP_HOME=/app
 
@@ -28,7 +30,10 @@ WORKDIR ${APP_HOME}
 #   libvips42          - image_processing / ActiveStorage variants
 #   libjemalloc2       - memory allocator (less fragmentation under Puma/Sidekiq)
 #   libyaml-0-2        - psych
+# `apt-get upgrade` applies Debian security fixes released after the base image
+# was built (Trivy fails CI on fixable HIGH/CRITICAL vulnerabilities).
 RUN apt-get update -qq && \
+    apt-get upgrade -y && \
     apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
@@ -94,10 +99,16 @@ ARG GID=1000
 RUN groupadd --gid ${GID} dev && \
     useradd --uid ${UID} --gid ${GID} --home-dir /home/dev --create-home --shell /bin/zsh dev
 
-# Oh My Zsh for a nicer `docker compose exec rails zsh` experience (dev only),
-# installed into the dev user's home.
-RUN HOME=/home/dev ZSH=/home/dev/.oh-my-zsh \
-      sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended && \
+# Oh My Zsh for a nicer `docker compose exec rails zsh` experience (dev only).
+# Pinned to a commit and fetched with git instead of piping a script from the
+# master branch into sh. Bump OH_MY_ZSH_COMMIT to update.
+ARG OH_MY_ZSH_COMMIT=ee24ce51c7b898718ec5a250ce48f5a88ed01568
+# hadolint ignore=SC2016
+RUN git init -q /home/dev/.oh-my-zsh && \
+    git -C /home/dev/.oh-my-zsh fetch -q --depth 1 https://github.com/ohmyzsh/ohmyzsh.git "${OH_MY_ZSH_COMMIT}" && \
+    git -C /home/dev/.oh-my-zsh checkout -q FETCH_HEAD && \
+    rm -rf /home/dev/.oh-my-zsh/.git && \
+    cp /home/dev/.oh-my-zsh/templates/zshrc.zsh-template /home/dev/.zshrc && \
     echo 'export PATH="/usr/local/bundle/bin:$PATH"' >> /home/dev/.zshrc && \
     ln -sf /app/.irbrc /home/dev/.irbrc && \
     chown -R dev:dev /home/dev
