@@ -9,16 +9,22 @@ Rails.application.configure do
   # Puma serves the fingerprinted assets baked into the image (nginx proxies them).
   config.public_file_server.headers = { "cache-control" => "public, max-age=#{1.year.to_i}" }
 
-  # Redis cache store connects lazily, so it is safe during assets:precompile.
-  config.cache_store = :redis_cache_store, { url: ENV.fetch("REDIS_URL", "redis://localhost:6379/0") }
+  # Cache on its own Redis (`redis-cache` service, allkeys-lru): the Sidekiq
+  # Redis uses noeviction, so a full cache there would make job pushes fail,
+  # and Rails.cache.clear (FLUSHDB) would delete every queued job.
+  # Connects lazily, so it is safe during assets:precompile.
+  config.cache_store = :redis_cache_store, { url: ENV.fetch("REDIS_CACHE_URL", "redis://localhost:6379/1") }
 
   # Files go to the `storage_data` volume by default. To use object storage,
   # configure the service in config/storage.yml, add its gem (e.g. aws-sdk-s3)
   # and set ACTIVE_STORAGE_SERVICE (e.g. amazon).
   config.active_storage.service = ENV.fetch("ACTIVE_STORAGE_SERVICE", "local").to_sym
 
-  # TLS is terminated by nginx: trust X-Forwarded-Proto, force HTTPS, and let
-  # the container healthcheck (plain HTTP on localhost) through.
+  # TLS is terminated by nginx, which also redirects HTTP to HTTPS.
+  # assume_ssl: treat every request as HTTPS (secure cookies, https URLs)
+  # whatever X-Forwarded-Proto says. force_ssl: HSTS + secure cookies; with
+  # assume_ssl on it never redirects. If you set ASSUME_SSL=false (no nginx in
+  # front), force_ssl redirects instead, except /health (container healthcheck).
   config.assume_ssl = ENV.fetch("ASSUME_SSL", "true") == "true"
   config.force_ssl = ENV.fetch("FORCE_SSL", "true") == "true"
   config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/health" } } }

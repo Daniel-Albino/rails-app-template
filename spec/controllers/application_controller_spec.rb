@@ -22,7 +22,23 @@ RSpec.describe ApplicationController do
     expect(response.body).to eq(I18n.default_locale.to_s)
   end
 
-  it "restores the previous locale after the request" do
-    expect { get :index }.not_to(change(I18n, :locale))
+  context "with a second available locale" do
+    around do |example|
+      original = I18n.available_locales
+      I18n.available_locales = %i[en pt]
+      example.run
+    ensure
+      I18n.available_locales = original
+    end
+
+    it "uses the requested locale during the request" do
+      get :index, params: { locale: "pt" }
+      expect(response.body).to eq("pt")
+    end
+
+    it "restores the previous locale after the request" do
+      get :index, params: { locale: "pt" }
+      expect(I18n.locale).to eq(:en)
+    end
   end
 end

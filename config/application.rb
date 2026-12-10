@@ -17,6 +17,8 @@ module MyApp
     config.i18n.load_path += Rails.root.glob("config/locales/**/*.{rb,yml}")
 
     config.active_job.queue_adapter = :sidekiq
+    # deliver_later uses the `mailers` queue from config/sidekiq.yml (default would be "default")
+    config.action_mailer.deliver_later_queue_name = :mailers
 
     # RSpec + FactoryBot, no system test files.
     config.generators do |g|

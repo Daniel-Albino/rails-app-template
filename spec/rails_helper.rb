@@ -4,10 +4,20 @@
 # =============================================================================
 
 require "spec_helper"
-ENV["RAILS_ENV"] ||= "test"
+# Forced, not `||=`: in Docker the container env already has RAILS_ENV=development,
+# which would load the wrong gem group and point the specs at the dev database.
+ENV["RAILS_ENV"] = "test"
 
 require_relative "../config/environment"
 abort("Running tests in production!") if Rails.env.production?
+
+# DATABASE_URL overrides database.yml in every environment, test included.
+# Refuse to run (maintain_test_schema! below purges the schema) unless the
+# database really is a test one.
+test_database = ActiveRecord::Base.connection_db_config.database.to_s
+unless test_database.end_with?("_test")
+  abort("Refusing to run specs against #{test_database.inspect}: not a *_test database.")
+end
 
 require "rspec/rails"
 
