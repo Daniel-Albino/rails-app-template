@@ -91,14 +91,17 @@ services:
         max-file: "3"
 
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: always
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-my_app_production}
     volumes: !override
-      - postgres_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ keeps data in /var/lib/postgresql/<major>/docker, so the
+      # volume is mounted one level up. New volume name: a 17 data dir cannot be
+      # reused by 18 (dump/restore or pg_upgrade needed).
+      - postgres18_data:/var/lib/postgresql
     # Internal network only: no port published on the host.
     ports: !reset []
     healthcheck:
@@ -150,7 +153,7 @@ services:
       - my_app_network
 
 volumes:
-  postgres_data:
+  postgres18_data:
   redis_data:
   storage_data:
   certbot_www:

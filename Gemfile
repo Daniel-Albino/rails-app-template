@@ -14,7 +14,7 @@ gem "rails", "~> 8.1.4"
 gem "pg", "~> 1.6"
 
 # Cache & background jobs
-gem "redis", "~> 5.4"
+gem "redis", "~> 6.1"
 gem "sidekiq", "~> 8.1"
 
 # Assets & frontend (native Rails 8 stack, no Node required)

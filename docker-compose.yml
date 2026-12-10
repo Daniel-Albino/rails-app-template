@@ -84,14 +84,17 @@ services:
   # DB - PostgreSQL
   # ---------------------------------------------------------------------------
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
       POSTGRES_DB: ${POSTGRES_DB:-my_app_development}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ keeps data in /var/lib/postgresql/<major>/docker, so the
+      # volume is mounted one level up. New volume name: a 17 data dir cannot be
+      # reused by 18 (dump/restore or pg_upgrade needed).
+      - postgres18_data:/var/lib/postgresql
       - ./docker/postgres/init:/docker-entrypoint-initdb.d   # Optional init scripts
     ports:
       - "${POSTGRES_PORT:-5432}:5432"    # Exposed for local tools (TablePlus, DBeaver, etc.)
@@ -144,7 +147,7 @@ services:
 # Persistent volumes
 # =============================================================================
 volumes:
-  postgres_data:
+  postgres18_data:
     driver: local
   redis_data:
     driver: local
