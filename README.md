@@ -7,9 +7,9 @@ No Node/Yarn required — assets use the native Rails stack (importmap + propsha
 
 | Component | Version |
 |---|---|
-| Ruby | 3.4.x (see `.ruby-version`) |
+| Ruby | 4.0.x (see `.ruby-version`) |
 | Rails | 8.1.x |
-| PostgreSQL | 17 |
+| PostgreSQL | 18 |
 | Redis | 8 |
 | Sidekiq | 8.x |
 | Puma | 8.x |
@@ -80,10 +80,15 @@ docker compose run --rm rails rails generate model Article title:string body:tex
 Tests and quality:
 
 ```bash
+docker compose run --rm rails bin/ci                    # everything GitHub CI runs (config/ci.rb)
 docker compose run --rm -e SKIP_DB_PREPARE=true rails bundle exec rspec
-docker compose run --rm -e SKIP_DB_PREPARE=true rails bundle exec rubocop
-docker compose run --rm -e SKIP_DB_PREPARE=true rails bundle exec brakeman
+docker compose run --rm -e SKIP_DB_PREPARE=true rails bin/rubocop
+docker compose run --rm -e SKIP_DB_PREPARE=true rails bin/brakeman
+docker compose run --rm -e SKIP_DB_PREPARE=true rails bin/bundler-audit
 ```
+
+Tests run inside a transaction that is rolled back after each example
+(`use_transactional_fixtures`), system specs included.
 
 Logs and shell:
 
@@ -153,10 +158,26 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
 Migrations run automatically at boot via the entrypoint (`db:prepare`).
-The production image is minimal: production-only gems, precompiled assets,
-non-root user, jemalloc enabled.
+The production image is minimal: production-only gems, precompiled assets
+and bootsnap cache, non-root user (uid 1000), jemalloc enabled.
 
-Required production environment variables:
+What the production override changes (check the merged result with
+`docker compose -f docker-compose.yml -f docker-compose.prod.yml config`):
+
+- No source bind mount: the code baked into the image runs.
+- PostgreSQL and Redis publish no ports on the host; Rails only on `127.0.0.1`.
+- nginx terminates TLS on 80/443 and proxies to Rails.
+- Redis requires a password (`REDIS_PASSWORD`).
+- Uploads (Active Storage `:local`) persist in the `storage_data` volume.
+
+nginx needs a certificate in `docker/nginx/certs/` (`fullchain.pem` +
+`privkey.pem`, never committed). For a first boot or a local test:
+
+```bash
+bash docker/scripts/generate-self-signed-cert.sh yourdomain.com
+```
+
+Required production environment variables (`.env`):
 
 ```bash
 SECRET_KEY_BASE=<openssl rand -hex 64>
@@ -164,43 +185,53 @@ POSTGRES_USER=<secure_user>
 POSTGRES_PASSWORD=<strong_password>
 POSTGRES_DB=my_app_production
 REDIS_PASSWORD=<redis_password>
-REDIS_URL=redis://:<redis_password>@redis:6379/0
-ALLOWED_HOSTS=yourdomain.com
+ALLOWED_HOSTS=yourdomain.com,www.yourdomain.com
+APP_HOST=yourdomain.com
 SMTP_HOST=smtp.sendgrid.net
 SMTP_PASSWORD=<api_key>
-ACTIVE_STORAGE_SERVICE=amazon
 SIDEKIQ_USERNAME=<sidekiq_user>
 SIDEKIQ_PASSWORD=<sidekiq_password>
 ```
 
+Optional: `ACTIVE_STORAGE_SERVICE=amazon` (uncomment it in `config/storage.yml`
+and `bundle add aws-sdk-s3` first), `ACTION_CABLE_ALLOWED_REQUEST_ORIGINS`,
+`ASSUME_SSL` / `FORCE_SSL` (default `true`, TLS terminated by nginx).
+
+`/health` is exempt from host authorization and the HTTPS redirect, so the
+container healthcheck can call `http://localhost:3000/health`.
+
 There is also a guided deploy script (backup, build, migrate, health check):
 
 ```bash
-bash docker/scripts/deploy.sh
+bash docker/scripts/deploy.sh              # loads and validates .env first
+bash docker/scripts/deploy.sh --skip-backup
 ```
 
 ## CI
 
-GitHub Actions workflow (`.github/workflows/ci.yml`):
+GitHub Actions workflow (`.github/workflows/ci.yml`), the same checks as `bin/ci`:
 
-1. **Lint & Security** — RuboCop, Brakeman, bundler-audit
-2. **RSpec** — full suite against PostgreSQL 17 + Redis 8
-3. **Docker Build** — production image build on `main`
+1. **Security** — Brakeman, bundler-audit, importmap audit
+2. **Lint** — RuboCop (rails, performance and rspec plugins), cached
+3. **RSpec** — full suite against PostgreSQL 18 + Redis 8
+4. **Docker Build** — production image build on `main`
 
-The Ruby version is read from `.ruby-version` everywhere (Gemfile, CI, Docker).
+Dependabot (`.github/dependabot.yml`) opens weekly PRs for gems, GitHub
+Actions and Docker images. The Ruby version is read from `.ruby-version`
+everywhere (Gemfile, CI); keep the `FROM ruby:` tag in the Dockerfile in sync.
 
 ## Troubleshooting
 
-**Postgres fails to boot after a major version upgrade** (e.g. volumes created
-with postgres 16 and the compose file now uses 17): the data directory format
-is incompatible. If the data is disposable, reset the volumes:
+**Postgres major version upgrade**: data directories are not compatible across
+majors. Since PostgreSQL 18 the volume is `postgres18_data` (mounted at
+`/var/lib/postgresql`), so an upgrade starts with an empty database and the
+old `postgres_data` volume is left untouched. To keep old data, dump it with
+the old image (`pg_dump`) and restore it after upgrading. When you no longer
+need it:
 
 ```bash
-docker compose down -v
-docker compose up --build
+docker volume rm my_app_postgres_data
 ```
-
-Otherwise dump with the old image (`pg_dump`) and restore after upgrading.
 
 **Port already in use**: override `APP_PORT`, `POSTGRES_PORT` or `REDIS_PORT`
 in `.env`.
