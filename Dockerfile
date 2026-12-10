@@ -3,7 +3,7 @@
 # Base image shared by development and production.
 # Runtime-only system dependencies. No build tools, no Node (importmap stack).
 # =============================================================================
-FROM ruby:3.4.10-slim AS base
+FROM ruby:4.0.10-slim AS base
 
 ARG APP_HOME=/app
 

@@ -8,7 +8,7 @@ ruby file: ".ruby-version"
 
 # Core
 gem "puma", "~> 8.0"
-gem "rails", "~> 8.1.3"
+gem "rails", "~> 8.1.4"
 
 # Database
 gem "pg", "~> 1.6"
@@ -28,12 +28,15 @@ gem "bcrypt", "~> 3.1"
 
 # Utilities
 gem "bootsnap", require: false
+# json 3.x has breaking changes (duplicate keys rejected, removed APIs): stay on 2.x until verified
+gem "json", "~> 2.21"
 gem "tzinfo-data", platforms: %i[windows jruby]
 
 # Image processing (ActiveStorage)
-gem "image_processing", "~> 1.14"
+gem "image_processing", "~> 2.3"
+gem "ruby-vips", ">= 2.2.1"
 
-gem "amazing_print", "~> 2.0"
+gem "amazing_print", "~> 3.0"
 
 group :development, :test do
   gem "brakeman", require: false
