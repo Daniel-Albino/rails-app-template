@@ -214,11 +214,19 @@ GitHub Actions workflow (`.github/workflows/ci.yml`), the same checks as `bin/ci
 1. **Security** — Brakeman, bundler-audit, importmap audit
 2. **Lint** — RuboCop (rails, performance and rspec plugins), cached
 3. **RSpec** — full suite against PostgreSQL 18 + Redis 8
-4. **Docker Build** — production image build on `main`
+4. **Docker** — hadolint (Dockerfile lint), production image build, Trivy scan
+   (fails on fixable HIGH/CRITICAL vulnerabilities in OS packages and gems)
 
-Dependabot (`.github/dependabot.yml`) opens weekly PRs for gems, GitHub
-Actions and Docker images. The Ruby version is read from `.ruby-version`
-everywhere (Gemfile, CI); keep the `FROM ruby:` tag in the Dockerfile in sync.
+Supply chain:
+
+- Every action is pinned to a full commit SHA (a tag can be moved, a SHA cannot).
+- The Ruby base image is pinned by digest, and the build runs `apt-get upgrade`.
+- Mailpit and Oh My Zsh are pinned to a version/commit.
+- Dependabot (`.github/dependabot.yml`) opens weekly PRs for gems, GitHub
+  Actions (SHA + comment), Docker images (digest) and compose images.
+
+The Ruby version is read from `.ruby-version` everywhere (Gemfile, CI); keep
+the `FROM ruby:` tag in the Dockerfile in sync.
 
 ## Troubleshooting
 
@@ -234,7 +242,13 @@ docker volume rm my_app_postgres_data
 ```
 
 **Port already in use**: override `APP_PORT`, `POSTGRES_PORT` or `REDIS_PORT`
-in `.env`.
+in `.env`. In development PostgreSQL, Redis and Mailpit only listen on
+`127.0.0.1` (Redis has no password in dev); the app listens on all interfaces.
+
+**Threads and DB connections**: Puma runs `RAILS_MAX_THREADS` threads (default
+3) and `database.yml` opens up to the same number of connections. The Sidekiq
+container sets `RAILS_MAX_THREADS` to `SIDEKIQ_CONCURRENCY` (default 5), so
+each job thread gets its own connection.
 
 **Force a full database reset** (development only):
 
