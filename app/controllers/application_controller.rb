@@ -19,7 +19,8 @@ class ApplicationController < ActionController::Base
   # leaks into the next request served by the same Puma thread.
   # Unknown locales (?locale=xx) fall back to the default instead of raising.
   def switch_locale(&)
-    locale = params[:locale].presence_in(I18n.available_locales.map(&:to_s)) || I18n.default_locale
+    # Optional param: params.expect would answer 400 when it is missing.
+    locale = params[:locale].presence_in(I18n.available_locales.map(&:to_s)) || I18n.default_locale # rubocop:disable Rails/StrongParametersExpect
     I18n.with_locale(locale, &)
   end
 

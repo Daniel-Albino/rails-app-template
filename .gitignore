@@ -2,10 +2,12 @@
 # .gitignore - Files ignored by Git
 # =============================================================================
 
-# Environment variables (NEVER commit)
+# Environment variables and keys (NEVER commit)
 .env
 .env.local
 .env.*.local
+/config/master.key
+/config/credentials/*.key
 
 # Logs
 /log/*
@@ -15,8 +17,9 @@
 /tmp/*
 !/tmp/.keep
 
-# Locally installed gems
+# Locally installed gems / Bundler config
 /vendor/bundle
+/.bundle
 
 
 # Compiled assets
@@ -25,9 +28,10 @@
 # Storage (uploads, etc.)
 /storage/*
 !/storage/.keep
+/tmp/storage/*
 
-# Boot
-/tmp/pids/*.pid
+# JS packages (the template uses importmap, not Node)
+/node_modules/
 
 
 # IDEs

@@ -1,7 +1,9 @@
 # =============================================================================
 # config/initializers/sidekiq.rb
-# Sidekiq 7+ configuration for background jobs.
-# In v7, Redis config is set directly with REDIS_URL.
+# Sidekiq 8 configuration for background jobs.
+# Sidekiq talks to Redis through redis-client (not the redis gem).
+# Since Sidekiq 8.1.8, `config.redis=` raises if the pool already exists:
+# keep it inside configure_server / configure_client.
 # =============================================================================
 
 Sidekiq.configure_server do |config|

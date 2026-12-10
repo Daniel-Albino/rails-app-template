@@ -1,5 +1,5 @@
 # =============================================================================
-# Gemfile - Rails 8.1 tested compatible stack
+# Gemfile - Rails 8.1 / Ruby 4.0 tested compatible stack
 # =============================================================================
 
 source "https://rubygems.org"
@@ -41,27 +41,28 @@ gem "amazing_print", "~> 3.0"
 group :development, :test do
   gem "brakeman", require: false
   gem "bundler-audit", require: false
-  gem "debug", platforms: %i[mri windows]
+  gem "debug", platforms: %i[mri windows], require: "debug/prelude"
   gem "dotenv-rails"
   gem "factory_bot_rails"
   gem "faker"
   gem "rspec-rails", "~> 8.0"
   gem "rubocop", require: false
-  gem "rubocop-rails-omakase", require: false
+  gem "rubocop-performance", require: false
+  gem "rubocop-rails", require: false
+  gem "rubocop-rspec", require: false
+  gem "rubocop-rspec_rails", require: false
 end
 
 group :development do
   gem "better_errors"
   gem "binding_of_caller"
   gem "bullet"
-  gem "letter_opener_web"
   gem "rack-mini-profiler"
   gem "web-console"
 end
 
 group :test do
   gem "capybara"
-  gem "database_cleaner-active_record"
   gem "selenium-webdriver"
   gem "shoulda-matchers"
 end

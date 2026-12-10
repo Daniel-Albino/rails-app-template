@@ -5,7 +5,7 @@
 
 require "rails_helper"
 
-RSpec.describe ApplicationController, type: :controller do
+RSpec.describe ApplicationController do
   controller do
     def index
       render plain: I18n.locale
@@ -23,6 +23,6 @@ RSpec.describe ApplicationController, type: :controller do
   end
 
   it "restores the previous locale after the request" do
-    expect { get :index }.not_to(change { I18n.locale })
+    expect { get :index }.not_to(change(I18n, :locale))
   end
 end

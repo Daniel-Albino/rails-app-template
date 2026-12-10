@@ -5,7 +5,7 @@
 
 require "rails_helper"
 
-RSpec.describe "PWA", type: :request do
+RSpec.describe "PWA" do
   it "serves the manifest" do
     get "/manifest.json"
     expect(response).to have_http_status(:ok)

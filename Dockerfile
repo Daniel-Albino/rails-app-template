@@ -1,3 +1,6 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
 # =============================================================================
 # STAGE 1: base
 # Base image shared by development and production.
@@ -68,10 +71,9 @@ RUN bundle install && \
 # STAGE 4: development
 # Development image with hot reload and debugging tools.
 # =============================================================================
-FROM dev-gems AS development
+FROM build AS development
 
-ENV RAILS_ENV=development \
-    RAILS_LOG_TO_STDOUT=true
+ENV RAILS_ENV=development
 
 # Extra dev tools (not present in production)
 RUN apt-get update -qq && \
@@ -100,11 +102,14 @@ RUN HOME=/home/dev ZSH=/home/dev/.oh-my-zsh \
     ln -sf /app/.irbrc /home/dev/.irbrc && \
     chown -R dev:dev /home/dev
 
+# Gems owned by the dev user (so `bundle add` works in the container), copied in a
+# single layer: a `chown -R` afterwards would duplicate the whole gem layer.
+COPY --from=dev-gems --chown=${UID}:${GID} /usr/local/bundle /usr/local/bundle
+
 COPY docker/entrypoints/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 COPY --chown=dev:dev . .
-RUN chown -R dev:dev /usr/local/bundle
 
 USER dev
 
@@ -132,8 +137,7 @@ RUN bundle install && \
 # =============================================================================
 FROM prod-gems AS assets
 
-ENV RAILS_ENV=production \
-    RAILS_LOG_TO_STDOUT=true
+ENV RAILS_ENV=production
 
 COPY . .
 
@@ -146,14 +150,13 @@ RUN SECRET_KEY_BASE_DUMMY=1 bundle exec rails assets:precompile
 FROM base AS production
 
 ENV RAILS_ENV=production \
-    RAILS_LOG_TO_STDOUT=true \
-    RAILS_SERVE_STATIC_FILES=true \
     BUNDLE_WITHOUT="development test" \
     BUNDLE_DEPLOYMENT=1
 
-# Non-root user
-RUN groupadd --system rails && \
-    useradd --system --gid rails --home /app --shell /bin/bash rails
+# Non-root user with a fixed UID/GID (Kubernetes runAsNonRoot can verify a
+# numeric USER) and a real home directory (Bundler warns when HOME is not writable).
+RUN groupadd --system --gid 1000 rails && \
+    useradd rails --uid 1000 --gid 1000 --create-home --shell /bin/bash
 
 WORKDIR /app
 
@@ -161,14 +164,18 @@ WORKDIR /app
 COPY --from=prod-gems /usr/local/bundle /usr/local/bundle
 COPY --from=assets /app/public/assets ./public/assets
 
-COPY --chown=rails:rails . .
+COPY . .
 
 COPY docker/entrypoints/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh && \
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# Precompile bootsnap caches (gems + app code) for faster boot.
+# -j 1 avoids a QEMU bug in multi-arch builds: https://github.com/rails/bootsnap/issues/495
+RUN bundle exec bootsnap precompile -j 1 --gemfile app/ lib/ && \
     mkdir -p tmp/pids log storage && \
     chown -R rails:rails tmp log storage
 
-USER rails
+USER 1000:1000
 
 EXPOSE 3000
 

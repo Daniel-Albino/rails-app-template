@@ -1,7 +1,6 @@
 # =============================================================================
 # .github/workflows/ci.yml
-# CI pipeline for GitHub Actions.
-# Runs on each push and pull request to main/develop.
+# CI pipeline for GitHub Actions. Same checks as `bin/ci` (config/ci.rb).
 # Ruby version comes from .ruby-version (single source of truth).
 # =============================================================================
 
@@ -11,7 +10,15 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+
+# Read-only token: no job here needs to write to the repository.
+permissions:
+  contents: read
+
+# A new push to the same branch/PR cancels the run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   RAILS_ENV: test
@@ -20,11 +27,12 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Linting and static analysis
+  # Security scans
   # ---------------------------------------------------------------------------
-  lint:
-    name: Lint & Security
+  scan:
+    name: Security
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v7
@@ -35,21 +43,54 @@ jobs:
           ruby-version: .ruby-version
           bundler-cache: true
 
+      - name: Brakeman (Rails static analysis)
+        run: bin/brakeman --no-pager --quiet --exit-on-warn --exit-on-error
+
+      - name: Bundler Audit (vulnerable gems)
+        run: bin/bundler-audit check --update
+
+      - name: Importmap Audit (vulnerable JS packages)
+        run: bin/importmap audit
+
+  # ---------------------------------------------------------------------------
+  # Lint
+  # ---------------------------------------------------------------------------
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUBOCOP_CACHE_ROOT: tmp/rubocop
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+
+      - name: Prepare RuboCop cache
+        uses: actions/cache@v6
+        env:
+          DEPENDENCIES_HASH: ${{ hashFiles('.ruby-version', '**/.rubocop.yml', 'Gemfile.lock') }}
+        with:
+          path: ${{ env.RUBOCOP_CACHE_ROOT }}
+          key: rubocop-${{ runner.os }}-${{ env.DEPENDENCIES_HASH }}-${{ github.ref_name == github.event.repository.default_branch && github.run_id || 'default' }}
+          restore-keys: |
+            rubocop-${{ runner.os }}-${{ env.DEPENDENCIES_HASH }}-
+
       - name: RuboCop
-        run: bundle exec rubocop --no-color --format github
-
-      - name: Brakeman
-        run: bundle exec brakeman --no-progress --quiet
-
-      - name: Bundle Audit
-        run: bundle exec bundler-audit check --update
+        run: bin/rubocop --format github
 
   # ---------------------------------------------------------------------------
   # Tests
   # ---------------------------------------------------------------------------
   test:
-    name: RSpec Tests
+    name: RSpec
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     services:
       postgres:
@@ -86,7 +127,7 @@ jobs:
           bundler-cache: true
 
       - name: Prepare database
-        run: bundle exec rails db:prepare
+        run: bin/rails db:prepare
 
       - name: Run RSpec
         run: |
@@ -108,7 +149,8 @@ jobs:
   docker-build:
     name: Docker Build (Production)
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    timeout-minutes: 30
+    needs: [scan, lint, test]
     if: github.ref == 'refs/heads/main'
 
     steps:

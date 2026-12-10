@@ -23,4 +23,5 @@ Rails.application.config.filter_parameters += %i[
   refresh_token
   api_key
   secret_key
+  email
 ]

@@ -1,6 +1,6 @@
 # =============================================================================
 # spec/support/request_helpers.rb
-# Helpers partilhados para request specs (API / controller tests).
+# Shared helpers for request specs (API / controller tests).
 # =============================================================================
 
 module RequestHelpers

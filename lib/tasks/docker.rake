@@ -6,13 +6,13 @@
 
 namespace :docker do
   desc "Clean unused Docker images for this project"
-  task :clean do
+  task clean: :environment do
     puts "== Cleaning old Docker images =="
     system "docker image prune -f --filter label=app=my_app"
   end
 
   desc "Show current Docker environment info"
-  task :info do
+  task info: :environment do
     puts "\n== Environment Info ==\n"
     puts "  Rails:      #{Rails.version}"
     puts "  Ruby:       #{RUBY_VERSION}"
@@ -28,7 +28,7 @@ namespace :docker do
 
     # PostgreSQL
     begin
-      ActiveRecord::Base.connection.execute("SELECT 1")
+      ActiveRecord::Base.with_connection { |connection| connection.select_value("SELECT 1") }
       puts "  [OK] PostgreSQL - connected"
     rescue StandardError => e
       puts "  [FAIL] PostgreSQL - #{e.message}"
@@ -36,8 +36,7 @@ namespace :docker do
 
     # Redis
     begin
-      redis = Redis.new(url: ENV.fetch("REDIS_URL", "redis://localhost:6379/0"))
-      redis.ping
+      Sidekiq.redis { |connection| connection.call("PING") }
       puts "  [OK] Redis - connected"
     rescue StandardError => e
       puts "  [FAIL] Redis - #{e.message}"

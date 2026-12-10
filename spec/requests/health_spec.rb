@@ -5,7 +5,7 @@
 
 require "rails_helper"
 
-RSpec.describe "Health Check", type: :request do
+RSpec.describe "Health Check" do
   describe "GET /health" do
     context "when the database and Redis are reachable" do
       before { get "/health" }
