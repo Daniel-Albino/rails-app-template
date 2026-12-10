@@ -68,8 +68,16 @@ wait_for_db() {
   local wait_seconds="${DB_WAIT_SECONDS:-2}"
   local attempt=0
 
-  log_info "Waiting for PostgreSQL at ${host}:${port}..."
-  until pg_isready -h "${host}" -p "${port}" -U "${user}" -q; do
+  # DATABASE_URL (managed databases, PaaS) takes precedence, as in database.yml.
+  local target=(-h "${host}" -p "${port}" -U "${user}")
+  local label="${host}:${port}"
+  if [ -n "${DATABASE_URL:-}" ]; then
+    target=(-d "${DATABASE_URL}")
+    label="DATABASE_URL"
+  fi
+
+  log_info "Waiting for PostgreSQL at ${label}..."
+  until pg_isready "${target[@]}" -q; do
     attempt=$((attempt + 1))
     if [ "${attempt}" -ge "${max_attempts}" ]; then
       log_error "PostgreSQL not available after ${max_attempts} attempts. Aborting."

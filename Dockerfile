@@ -70,7 +70,7 @@ FROM build AS dev-gems
 
 COPY .ruby-version Gemfile Gemfile.lock ./
 RUN bundle install && \
-    rm -rf "${BUNDLE_PATH}/ruby/*/cache" "${BUNDLE_PATH}/ruby/*/bundler/gems/*/.git"
+    rm -rf "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git
 
 # =============================================================================
 # STAGE 4: development
@@ -89,15 +89,16 @@ RUN apt-get update -qq && \
       zsh && \
     rm -rf /var/lib/apt/lists/*
 
-# Non-root user matching the host UID/GID (pass --build-arg UID=$(id -u) GID=$(id -g)
-# if yours differ from 1000/1000) so files created via bind mount (e.g. `rails g`,
-# `bundle install`) are owned by the host user instead of root.
+# Non-root user matching the host UID/GID so files created via the bind mount
+# (e.g. `rails g`, `bundle install`) are owned by you instead of root. Compose
+# passes UID/GID from .env (default 1000/1000; check yours with `id -u; id -g`).
+# --non-unique: macOS users have GID 20, which already exists in Debian (dialout).
 # Home is /home/dev, NOT /app: /app is overmounted by the bind volume at runtime,
 # so any dotfiles placed there would be hidden.
 ARG UID=1000
 ARG GID=1000
-RUN groupadd --gid ${GID} dev && \
-    useradd --uid ${UID} --gid ${GID} --home-dir /home/dev --create-home --shell /bin/zsh dev
+RUN groupadd --non-unique --gid "${GID}" dev && \
+    useradd --non-unique --uid "${UID}" --gid "${GID}" --home-dir /home/dev --create-home --shell /bin/zsh dev
 
 # Oh My Zsh for a nicer `docker compose exec rails zsh` experience (dev only).
 # Pinned to a commit and fetched with git instead of piping a script from the
@@ -122,7 +123,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 
 COPY --chown=dev:dev . .
 
-USER dev
+USER ${UID}:${GID}
 
 EXPOSE 3000
 
@@ -140,7 +141,7 @@ ENV BUNDLE_WITHOUT="development test" \
 
 COPY .ruby-version Gemfile Gemfile.lock ./
 RUN bundle install && \
-    rm -rf "${BUNDLE_PATH}/ruby/*/cache" "${BUNDLE_PATH}/ruby/*/bundler/gems/*/.git"
+    rm -rf "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git
 
 # =============================================================================
 # STAGE 6: assets

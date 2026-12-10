@@ -53,11 +53,29 @@ Rails.application.configure do
   config.action_view.annotate_rendered_view_with_filenames = true
   config.action_controller.raise_on_missing_callback_actions = true
 
-  # In Docker the browser reaches the app through the bridge network (e.g. from
-  # 172.21.0.1), not from localhost, so web-console refuses it by default.
-  # Only the Docker private range is allowed: these consoles execute code.
-  # The dev port is bound to 127.0.0.1 (APP_BIND), so nothing else gets here.
-  config.web_console.permissions = ENV.fetch("CONSOLE_ALLOWED_NETWORKS", "172.16.0.0/12").split(",")
+  # Error consoles (web-console, better_errors) execute code. In Docker the
+  # browser reaches the app through the bridge network (e.g. from 172.21.0.1),
+  # not from localhost, so that network must be allowed. That is only safe while
+  # the app port is published on loopback (APP_BIND, default 127.0.0.1): then
+  # nothing but this machine can connect. With APP_BIND=0.0.0.0, LAN clients can
+  # arrive through the same gateway or spoof X-Forwarded-For, so the consoles
+  # fall back to localhost only (i.e. off in Docker).
+  require "ipaddr"
+  app_bind_loopback = begin
+    IPAddr.new(ENV.fetch("APP_BIND", "127.0.0.1")).loopback?
+  rescue IPAddr::InvalidAddressError
+    false
+  end
+  config.x.console_allowed_networks =
+    app_bind_loopback ? ENV.fetch("CONSOLE_ALLOWED_NETWORKS", "172.16.0.0/12").split(",").map(&:strip) : []
+  config.web_console.permissions = config.x.console_allowed_networks.dup # web-console appends to it
+
+  # N+1 query detection (bullet): warnings in the log and the browser console.
+  config.after_initialize do
+    Bullet.enable = true
+    Bullet.rails_logger = true
+    Bullet.console = true
+  end
 
   # Hosts: localhost and 0.0.0.0 are allowed by default. Tunnels (ngrok):
   config.hosts << /.*\.ngrok(-free)?\.(app|dev|io)/

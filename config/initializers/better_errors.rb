@@ -1,13 +1,13 @@
 # =============================================================================
 # config/initializers/better_errors.rb
 # better_errors only trusts localhost by default. In Docker requests come from
-# the bridge network, so allow the same networks as web-console
-# (config/environments/development.rb). Its console executes code: never widen
-# this to your LAN.
+# the bridge network, so allow the same networks as web-console. The decision
+# (and why it is off when APP_BIND is not loopback) lives in
+# config/environments/development.rb.
 # =============================================================================
 
 if defined?(BetterErrors) && Rails.env.development?
-  ENV.fetch("CONSOLE_ALLOWED_NETWORKS", "172.16.0.0/12").split(",").each do |network|
-    BetterErrors::Middleware.allow_ip!(network.strip)
+  Rails.configuration.x.console_allowed_networks.each do |network|
+    BetterErrors::Middleware.allow_ip!(network)
   end
 end

@@ -51,8 +51,19 @@ for var in SECRET_KEY_BASE POSTGRES_USER POSTGRES_PASSWORD REDIS_PASSWORD ALLOWE
   [ -n "${!var:-}" ] || err "${var} is not set in .env"
 done
 
+# Reject the placeholder values from .env.example: a publicly known
+# SECRET_KEY_BASE lets anyone forge sessions and signed cookies.
+[ "${#SECRET_KEY_BASE}" -ge 64 ] || err "SECRET_KEY_BASE is too short. Generate one with: openssl rand -hex 64"
+case "${SECRET_KEY_BASE}" in *your_secret*) err "SECRET_KEY_BASE still has the .env.example placeholder" ;; esac
+for var in POSTGRES_PASSWORD REDIS_PASSWORD; do
+  case "${!var}" in
+    password|postgres|change_me|*your_*) err "${var} still has a placeholder value. Use: openssl rand -hex 32" ;;
+  esac
+done
+case "${ALLOWED_HOSTS}" in *yourdomain.com*) err "ALLOWED_HOSTS still contains yourdomain.com" ;; esac
+
 # nginx refuses to start without a certificate
-[ -f "docker/nginx/certs/fullchain.pem" ] || err "No TLS certificate in docker/nginx/certs. Run: bash docker/scripts/generate-self-signed-cert.sh yourdomain.com"
+[ -f "docker/nginx/certs/fullchain.pem" ] || err "No TLS certificate in docker/nginx/certs. First boot: bash docker/scripts/generate-self-signed-cert.sh yourdomain.com (then docker/scripts/letsencrypt.sh issue ...)"
 
 # Step 1: Database backup
 if [ "$SKIP_BACKUP" = false ]; then
