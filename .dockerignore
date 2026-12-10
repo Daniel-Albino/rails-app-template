@@ -50,8 +50,13 @@ docker/nginx/certs/
 # Development tooling
 .byebug_history
 .rspec
+.rspec_status
 .rubocop*
 .brakeman*
+.ruby-lsp/
+.hadolint.yaml
+docker-compose.yml
+Procfile.dev
 
 # Coverage
 coverage/
@@ -69,8 +74,8 @@ Thumbs.db
 .circleci/
 .travis.yml
 
-# Rename scripts (local development only)
-scripts/rename_project.sh
+# Rename script (local development only)
+scripts/
 
 # Unnecessary tests in production container
 spec/

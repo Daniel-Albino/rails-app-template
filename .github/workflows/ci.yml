@@ -90,6 +90,16 @@ jobs:
       - name: RuboCop
         run: bin/rubocop --format github
 
+      # Dependabot bumps the Dockerfile's FROM tag on its own; the Gemfile reads
+      # .ruby-version, so both must change together.
+      - name: Ruby version matches the Dockerfile
+        run: |
+          ruby_version="$(cat .ruby-version)"
+          if ! grep -q "^FROM ruby:${ruby_version}-slim@" Dockerfile; then
+            echo "::error file=Dockerfile::FROM ruby tag does not match .ruby-version (${ruby_version}). Update both."
+            exit 1
+          fi
+
   # ---------------------------------------------------------------------------
   # Tests
   # ---------------------------------------------------------------------------

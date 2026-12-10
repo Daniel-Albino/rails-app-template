@@ -4,8 +4,8 @@
 
 # Environment variables and keys (NEVER commit)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 /config/master.key
 /config/credentials/*.key
 
@@ -29,6 +29,9 @@
 /storage/*
 !/storage/.keep
 /tmp/storage/*
+
+# Let's Encrypt account and certificates (docker/scripts/letsencrypt.sh)
+/docker/nginx/letsencrypt/
 
 # JS packages (the template uses importmap, not Node)
 /node_modules/

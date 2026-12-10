@@ -192,6 +192,9 @@ echo -e "  New name      : ${GREEN}${NEW_NAME}${NC}"
 echo ""
 echo -e "${YELLOW}Next steps:${NC}"
 echo -e "  1. Check ${CYAN}.env${NC} and set real credentials"
-echo -e "  2. Run: ${CYAN}docker compose down -v${NC} (clear volumes from the old name)"
+# compose `name:` is now the new name, so a plain `docker compose down` would
+# target the new (empty) project: the old one must be addressed by name.
+echo -e "  2. Stop the old stack (it still holds ports 3000/5432/6379):"
+echo -e "     ${CYAN}docker compose -p ${OLD_NAME} down${NC}   (add ${CYAN}-v${NC} to also delete its volumes/data)"
 echo -e "  3. Run: ${CYAN}docker compose up --build${NC}"
 echo ""
