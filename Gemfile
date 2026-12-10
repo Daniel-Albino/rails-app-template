@@ -34,7 +34,7 @@ gem "tzinfo-data", platforms: %i[windows jruby]
 
 # Image processing (ActiveStorage)
 gem "image_processing", "~> 2.3"
-gem "ruby-vips", ">= 2.2.1"
+gem "ruby-vips", ">= 2.2.1", require: false # loaded on demand by image_processing
 
 gem "amazing_print", "~> 3.0"
 
