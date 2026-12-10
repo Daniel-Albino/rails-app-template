@@ -1,34 +1,42 @@
 # =============================================================================
 # spec/requests/health_spec.rb
-# Testa o endpoint de health check.
+# Health check endpoint (real database and Redis, no stubs on the happy path).
 # =============================================================================
 
 require "rails_helper"
 
 RSpec.describe "Health Check", type: :request do
   describe "GET /health" do
-    context "when services are available" do
-      before do
-        allow(ActiveRecord::Base.connection).to receive(:execute).and_return(true)
-        redis_double = instance_double(Redis, ping: "PONG")
-        allow(Redis).to receive(:new).and_return(redis_double)
-      end
+    context "when the database and Redis are reachable" do
+      before { get "/health" }
 
-      it "retorna HTTP 200" do
-        get "/health"
+      it "returns HTTP 200" do
         expect(response).to have_http_status(:ok)
       end
 
-      it "retorna status ok em JSON" do
+      it "reports every check as healthy" do
+        expect(response.parsed_body).to eq(
+          "status" => "ok",
+          "checks" => { "database" => true, "redis" => true }
+        )
+      end
+    end
+
+    context "when Redis is down" do
+      before do
+        allow(Sidekiq).to receive(:redis).and_raise(RedisClient::CannotConnectError)
         get "/health"
-        body = JSON.parse(response.body, symbolize_names: true)
-        expect(body[:status]).to eq("ok")
       end
 
-      it "inclui checks de database e redis" do
-        get "/health"
-        body = JSON.parse(response.body, symbolize_names: true)
-        expect(body[:checks]).to include(:database, :redis)
+      it "returns HTTP 503" do
+        expect(response).to have_http_status(:service_unavailable)
+      end
+
+      it "reports the failing check" do
+        expect(response.parsed_body).to include(
+          "status" => "error",
+          "checks" => { "database" => true, "redis" => false }
+        )
       end
     end
   end

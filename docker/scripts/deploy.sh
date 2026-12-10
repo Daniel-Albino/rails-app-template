@@ -8,7 +8,7 @@
 #   bash docker/scripts/deploy.sh --skip-backup
 # =============================================================================
 
-set -e
+set -euo pipefail
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -38,21 +38,34 @@ echo -e "${BOLD}  Deploy my_app -> Production${NC}"
 echo -e "${BOLD}============================================================${NC}"
 echo ""
 
-# Check that .env exists
+# Check that .env exists and load it (compose reads it too, but this script
+# needs the values for the checks and the backup below).
 [ -f ".env" ] || err ".env file not found. Create it from .env.example."
+set -a
+# shellcheck disable=SC1091
+source .env
+set +a
 
 # Check required variables
-[ -z "$SECRET_KEY_BASE" ] && err "SECRET_KEY_BASE is not set in .env"
-[ -z "$POSTGRES_PASSWORD" ] && err "POSTGRES_PASSWORD is not set in .env"
+for var in SECRET_KEY_BASE POSTGRES_USER POSTGRES_PASSWORD REDIS_PASSWORD ALLOWED_HOSTS; do
+  [ -n "${!var:-}" ] || err "${var} is not set in .env"
+done
+
+# nginx refuses to start without a certificate
+[ -f "docker/nginx/certs/fullchain.pem" ] || err "No TLS certificate in docker/nginx/certs. Run: bash docker/scripts/generate-self-signed-cert.sh yourdomain.com"
 
 # Step 1: Database backup
 if [ "$SKIP_BACKUP" = false ]; then
   log "STEP 1/6 - Database backup..."
+  mkdir -p tmp
   BACKUP_FILE="tmp/db_backup_$(date +%Y%m%d_%H%M%S).sql"
-  docker compose $COMPOSE_FILES exec -T db \
-    pg_dump -U "${POSTGRES_USER:-postgres}" "${POSTGRES_DB:-my_app_production}" \
-    > "$BACKUP_FILE" 2>/dev/null || warn "Backup failed (this may be the first deploy)"
-  ok "Backup saved to: $BACKUP_FILE"
+  if docker compose $COMPOSE_FILES exec -T db \
+       pg_dump -U "${POSTGRES_USER}" "${POSTGRES_DB:-my_app_production}" > "$BACKUP_FILE" 2>/dev/null; then
+    ok "Backup saved to: $BACKUP_FILE"
+  else
+    rm -f "$BACKUP_FILE"
+    warn "Backup failed (expected on the first deploy, when the db is not running yet)"
+  fi
 else
   warn "STEP 1/6 - Backup skipped (--skip-backup)"
 fi
@@ -74,13 +87,18 @@ ok "Migrations applied."
 
 # Step 5: Restart services
 log "STEP 5/6 - Restarting services..."
-docker compose $COMPOSE_FILES up -d --no-deps rails sidekiq nginx
+docker compose $COMPOSE_FILES up -d --remove-orphans
 ok "Services restarted."
 
-# Step 6: Health check
+# Step 6: Health check (nginx answers /health over plain HTTP; Rails may need
+# a few seconds to boot, so retry for up to ~60s)
 log "STEP 6/6 - Running health check..."
-sleep 5
-HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost/health 2>/dev/null || echo "000")
+HTTP_STATUS="000"
+for _ in $(seq 1 12); do
+  HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost/health 2>/dev/null || true)
+  [ "$HTTP_STATUS" = "200" ] && break
+  sleep 5
+done
 
 if [ "$HTTP_STATUS" = "200" ]; then
   ok "Health check passed (HTTP $HTTP_STATUS)."
