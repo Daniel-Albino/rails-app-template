@@ -1,13 +1,20 @@
+# Target Ruby version is read from .ruby-version.
+plugins:
+  - rubocop-performance
+  - rubocop-rails
+  - rubocop-rspec
+  - rubocop-rspec_rails
+
 AllCops:
   NewCops: enable
   SuggestExtensions: false
-  TargetRubyVersion: 3.4
   Exclude:
     - "db/schema.rb"
     - "db/migrate/**/*"
     - "bin/**/*"
     - "vendor/**/*"
     - "node_modules/**/*"
+    - "tmp/**/*"
 
 Style/Documentation:
   Enabled: false
@@ -26,3 +33,17 @@ Metrics/BlockLength:
     - "config/environments/**/*"
     - "lib/tasks/**/*"
     - "Gemfile"
+
+# Request specs describe an endpoint ("GET /health"), not a class.
+RSpec/DescribeClass:
+  Exclude:
+    - "spec/requests/**/*"
+    - "spec/system/**/*"
+
+RSpec/MultipleExpectations:
+  Max: 3
+
+# Seeds print progress on purpose.
+Rails/Output:
+  Exclude:
+    - "db/seeds.rb"

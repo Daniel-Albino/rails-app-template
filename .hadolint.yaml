@@ -1,0 +1,5 @@
+# Dockerfile linter config (CI: hadolint job). https://github.com/hadolint/hadolint
+ignored:
+  # Pinning every apt package version breaks the build each time Debian ships a
+  # fix; the base image is pinned by digest and upgraded instead.
+  - DL3008

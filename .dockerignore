@@ -30,28 +30,38 @@ log/
 tmp/
 storage/
 
-# Assets compilados (gerados no build)
+# Compiled assets (built inside the image)
 public/assets
+node_modules/
+.bundle/
 
 
 # Bundle (instalado no container)
 vendor/bundle
 
-# Environment files (sensitive - never in container!)
+# Secrets (sensitive - never in the image!)
 .env
 .env.*
 !.env.example
+config/master.key
+config/credentials/*.key
+docker/nginx/certs/
 
 # Development tooling
 .byebug_history
 .rspec
+.rspec_status
 .rubocop*
 .brakeman*
+.ruby-lsp/
+.hadolint.yaml
+docker-compose.yml
+Procfile.dev
 
 # Coverage
 coverage/
 
-# IDEs e editores
+# IDEs and editors
 .vscode/
 .idea/
 *.swp
@@ -64,8 +74,8 @@ Thumbs.db
 .circleci/
 .travis.yml
 
-# Rename scripts (local development only)
-scripts/rename_project.sh
+# Rename script (local development only)
+scripts/
 
 # Unnecessary tests in production container
 spec/

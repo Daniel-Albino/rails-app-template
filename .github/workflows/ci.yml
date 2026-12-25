@@ -1,8 +1,13 @@
 # =============================================================================
 # .github/workflows/ci.yml
-# CI pipeline for GitHub Actions.
-# Runs on each push and pull request to main/develop.
+# CI pipeline for GitHub Actions. Same checks as `bin/ci` (config/ci.rb),
+# plus a Dockerfile lint and a vulnerability scan of the production image.
 # Ruby version comes from .ruby-version (single source of truth).
+#
+# Third-party actions are pinned to a full commit SHA (the comment says which
+# release): a tag can be moved to malicious code, a SHA cannot. This is what
+# happened to aquasecurity/trivy-action in March 2026 (GHSA-69fq-xp46-6x23).
+# Dependabot updates the SHA and the comment together.
 # =============================================================================
 
 name: CI
@@ -11,7 +16,15 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+
+# Read-only token: no job here needs to write to the repository.
+permissions:
+  contents: read
+
+# A new push to the same branch/PR cancels the run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   RAILS_ENV: test
@@ -20,40 +33,84 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Linting and static analysis
+  # Security scans
   # ---------------------------------------------------------------------------
-  lint:
-    name: Lint & Security
+  scan:
+    name: Security
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true
 
+      - name: Brakeman (Rails static analysis)
+        run: bin/brakeman --no-pager --quiet --exit-on-warn --exit-on-error
+
+      - name: Bundler Audit (vulnerable gems)
+        run: bin/bundler-audit check --update
+
+      - name: Importmap Audit (vulnerable JS packages)
+        run: bin/importmap audit
+
+  # ---------------------------------------------------------------------------
+  # Lint
+  # ---------------------------------------------------------------------------
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUBOCOP_CACHE_ROOT: tmp/rubocop
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+
+      - name: Prepare RuboCop cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          DEPENDENCIES_HASH: ${{ hashFiles('.ruby-version', '**/.rubocop.yml', 'Gemfile.lock') }}
+        with:
+          path: ${{ env.RUBOCOP_CACHE_ROOT }}
+          key: rubocop-${{ runner.os }}-${{ env.DEPENDENCIES_HASH }}-${{ github.ref_name == github.event.repository.default_branch && github.run_id || 'default' }}
+          restore-keys: |
+            rubocop-${{ runner.os }}-${{ env.DEPENDENCIES_HASH }}-
+
       - name: RuboCop
-        run: bundle exec rubocop --no-color --format github
+        run: bin/rubocop --format github
 
-      - name: Brakeman
-        run: bundle exec brakeman --no-progress --quiet
-
-      - name: Bundle Audit
-        run: bundle exec bundler-audit check --update
+      # Dependabot bumps the Dockerfile's FROM tag on its own; the Gemfile reads
+      # .ruby-version, so both must change together.
+      - name: Ruby version matches the Dockerfile
+        run: |
+          ruby_version="$(cat .ruby-version)"
+          if ! grep -q "^FROM ruby:${ruby_version}-slim@" Dockerfile; then
+            echo "::error file=Dockerfile::FROM ruby tag does not match .ruby-version (${ruby_version}). Update both."
+            exit 1
+          fi
 
   # ---------------------------------------------------------------------------
   # Tests
   # ---------------------------------------------------------------------------
   test:
-    name: RSpec Tests
+    name: RSpec
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -77,16 +134,20 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Active Storage variants in specs need the native library (the image has it)
+      - name: Install libvips
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips42
 
       - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true
 
       - name: Prepare database
-        run: bundle exec rails db:prepare
+        run: bin/rails db:prepare
 
       - name: Run RSpec
         run: |
@@ -96,33 +157,52 @@ jobs:
             --out tmp/rspec_results.json
 
       - name: Upload test results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: rspec-results
           path: tmp/rspec_results.json
 
   # ---------------------------------------------------------------------------
-  # Build production Docker image
+  # Production Docker image: lint, build, scan
   # ---------------------------------------------------------------------------
-  docker-build:
-    name: Docker Build (Production)
+  docker:
+    name: Docker (lint, build, scan)
     runs-on: ubuntu-latest
-    needs: [lint, test]
-    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    needs: [scan, lint, test]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint Dockerfile (hadolint)
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          config: .hadolint.yaml
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build production image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: production
           push: false
+          load: true            # make the image available to the Trivy step
           cache-from: type=gha
           cache-to: type=gha,mode=max
           tags: my_app:${{ github.sha }}
+
+      # Fails on HIGH/CRITICAL vulnerabilities that already have a fix
+      # (OS packages and gems). The Trivy version is explicit: never `latest`.
+      - name: Scan image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: my_app:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
