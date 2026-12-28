@@ -1,4 +1,6 @@
-# my_app
+# Rails app template
+
+[![CI](https://github.com/Daniel-Albino/rails-app-template/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Daniel-Albino/rails-app-template/actions/workflows/ci.yml)
 
 Rails 8.1 template with Docker, PostgreSQL, Redis, Sidekiq, and production-ready defaults.
 No Node/Yarn required — assets use the native Rails stack (importmap + propshaft).
@@ -17,7 +19,7 @@ No Node/Yarn required — assets use the native Rails stack (importmap + propsha
 ## Quick Start
 
 ```bash
-git clone <repo> my_app
+git clone https://github.com/Daniel-Albino/rails-app-template.git my_app
 cd my_app
 bash scripts/rename_project.sh your_project_name   # also creates .env
 docker compose up --build
